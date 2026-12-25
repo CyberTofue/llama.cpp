@@ -139,6 +139,7 @@ class TensorNameMap:
         MODEL_TENSOR.OUTPUT_RES_QUERY: (
             "model.final_input.query",      # inkling2
             "model.attn_res.output_query",  # inkling2
+            "inner.final_attn_res.query",   # superintelligence
         ),
 
         # Rope frequencies
@@ -3583,11 +3584,13 @@ class TensorNameMap:
             MODEL_TENSOR.ATTN_K_NORM:      ("inner.layers.{bid}.attn.k_norm",),
             MODEL_TENSOR.ATTN_GATE:        ("inner.layers.{bid}.attn.g_proj",),
             MODEL_TENSOR.ATTN_VRES_LAMBDA: ("inner.layers.{bid}.attn.v_lambda",),
+            MODEL_TENSOR.ATTN_RES_QUERY:   ("inner.layers.{bid}.attn_res_a.query",),
             MODEL_TENSOR.FFN_NORM:         ("inner.layers.{bid}.mlp_norm",),
             MODEL_TENSOR.FFN_POST_NORM:    ("inner.layers.{bid}.post_mlp_norm",),
             MODEL_TENSOR.FFN_GATE:         ("inner.layers.{bid}.mlp.gate_proj",),
             MODEL_TENSOR.FFN_UP:           ("inner.layers.{bid}.mlp.up_proj",),
             MODEL_TENSOR.FFN_DOWN:         ("inner.layers.{bid}.mlp.down_proj",),
+            MODEL_TENSOR.FFN_RES_QUERY:    ("inner.layers.{bid}.attn_res_m.query",),
         },
         MODEL_ARCH.ZAYA1: {
             MODEL_TENSOR.ATTN_Q:        ("model.layers.{bid}.self_attn.qkv_proj.q_proj",),

@@ -349,6 +349,12 @@ static bool tensor_allows_quantization(const llama_model_quantize_params * param
         quantize &= name.find("attn_value_res_") == std::string::npos;
     }
 
+    // superintelligence: scalar value residual lambdas and Block AttnRes queries stay F32
+    if (arch == LLM_ARCH_SUPERINTELLIGENCE) {
+        quantize &= name.find("attn_vres_lambda") == std::string::npos;
+        quantize &= name.find("_res_query.weight") == std::string::npos;
+    }
+
     // zaya1: the top-1 router and the grouped conv kernels stay F32
     if (arch == LLM_ARCH_ZAYA1) {
         quantize &= name.find("ffn_router_")  == std::string::npos;

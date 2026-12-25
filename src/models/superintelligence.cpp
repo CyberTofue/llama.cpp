@@ -1,6 +1,7 @@
 #include "models.h"
 
 #include <cinttypes>
+#include <vector>
 
 void llama_model_superintelligence::load_arch_hparams(llama_model_loader & ml) {
     ml.get_key(LLM_KV_ATTENTION_LAYERNORM_RMS_EPS, hparams.f_norm_rms_eps);
@@ -20,6 +21,9 @@ void llama_model_superintelligence::load_arch_hparams(llama_model_loader & ml) {
     hparams.f_final_logit_softcapping = 0.0f;
     ml.get_key(LLM_KV_FINAL_LOGIT_SOFTCAPPING, hparams.f_final_logit_softcapping, false);
 
+    hparams.attn_res_block_size = 0;
+    ml.get_key(LLM_KV_ATTN_RES_BLOCK_SIZE, hparams.attn_res_block_size, false);
+
     type = LLM_TYPE_UNKNOWN;
 }
 
@@ -32,6 +36,11 @@ void llama_model_superintelligence::load_arch_tensors(llama_model_loader & ml) {
     output      = create_tensor(tn(LLM_TENSOR_OUTPUT,      "weight"), {n_embd, n_vocab}, TENSOR_NOT_REQUIRED);
     if (output == NULL) {
         output = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), {n_embd, n_vocab}, TENSOR_DUPLICATED);
+    }
+
+    const bool use_attn_res = hparams.attn_res_block_size > 0;
+    if (use_attn_res) {
+        output_res_query = create_tensor(tn(LLM_TENSOR_OUTPUT_RES_QUERY, "weight"), {n_embd}, 0);
     }
 
     const int64_t n_embd_q = n_embd_head_k * n_head;
@@ -58,6 +67,11 @@ void llama_model_superintelligence::load_arch_tensors(llama_model_loader & ml) {
 
         if (i > 0) {
             layer.attn_vres_lambda = create_tensor(tn(LLM_TENSOR_ATTN_VRES_LAMBDA, "weight", i), {1}, TENSOR_NOT_REQUIRED);
+        }
+
+        if (use_attn_res) {
+            layer.attn_res_query = create_tensor(tn(LLM_TENSOR_ATTN_RES_QUERY, "weight", i), {n_embd}, 0);
+            layer.ffn_res_query  = create_tensor(tn(LLM_TENSOR_FFN_RES_QUERY,  "weight", i), {n_embd}, 0);
         }
 
         layer.attn_post_norm = create_tensor(tn(LLM_TENSOR_ATTN_POST_NORM, "weight", i), {n_embd}, TENSOR_NOT_REQUIRED);
@@ -99,16 +113,47 @@ llama_model_superintelligence::graph<iswa>::graph(const llm_graph_params & param
 
     const float kq_scale = 1.0f / sqrtf(float(n_embd_head));
 
+    const uint32_t block_size   = hparams.attn_res_block_size;
+    const bool     use_attn_res = block_size > 0;
+
+    auto build_attn_res = [&](const std::vector<ggml_tensor *> & blocks, ggml_tensor * partial, ggml_tensor * query) -> ggml_tensor * {
+        std::vector<ggml_tensor *> sources = blocks;
+        if (partial != nullptr) {
+            sources.push_back(partial);
+        }
+        if (sources.size() == 1) {
+            return sources[0];
+        }
+        ggml_tensor * V = ggml_view_3d(ctx0, sources[0], n_embd, 1, n_tokens, sources[0]->nb[1], sources[0]->nb[1], 0);
+        for (size_t s = 1; s < sources.size(); ++s) {
+            ggml_tensor * next = ggml_view_3d(ctx0, sources[s], n_embd, 1, n_tokens, sources[s]->nb[1], sources[s]->nb[1], 0);
+            V = ggml_concat(ctx0, V, next, 1);
+        }
+        ggml_tensor * K      = ggml_rms_norm(ctx0, V, hparams.f_norm_rms_eps);
+        ggml_tensor * q_view = ggml_reshape_3d(ctx0, query, n_embd, 1, 1);
+        ggml_tensor * logits = ggml_mul_mat(ctx0, K, q_view);
+        ggml_tensor * alpha  = ggml_soft_max(ctx0, logits);
+        ggml_tensor * V_t    = ggml_cont(ctx0, ggml_transpose(ctx0, V));
+        ggml_tensor * mixed  = ggml_mul_mat(ctx0, V_t, alpha);
+        return ggml_reshape_2d(ctx0, mixed, n_embd, n_tokens);
+    };
+
     ggml_tensor * v0 = nullptr;
+    std::vector<ggml_tensor *> blocks;
+    ggml_tensor * partial = nullptr;
+    if (use_attn_res) {
+        blocks.push_back(inpL);
+    }
 
     for (int il = 0; il < n_layer; ++il) {
         const auto & layer = model.layers[il];
 
-        res->t_layer_inp[il] = inpL;
+        ggml_tensor * attn_src = use_attn_res ? build_attn_res(blocks, partial, layer.attn_res_query) : inpL;
+        res->t_layer_inp[il] = attn_src;
 
         ggml_tensor * inpSA = inpL;
 
-        cur = build_norm(inpL, layer.attn_norm, NULL, LLM_NORM_RMS, il);
+        cur = build_norm(attn_src, layer.attn_norm, NULL, LLM_NORM_RMS, il);
         cb(cur, "attn_norm", il);
 
         ggml_tensor * attn_inp = cur;
@@ -143,7 +188,7 @@ llama_model_superintelligence::graph<iswa>::graph(const llm_graph_params & param
             cur = build_attn(inp_attn, NULL, NULL, Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, kq_scale, il);
             cb(cur, "attn_out_raw", il);
 
-            if (il == n_layer - 1 && inp_out_ids) {
+            if (!use_attn_res && il == n_layer - 1 && inp_out_ids) {
                 cur   = ggml_get_rows(ctx0,   cur, inp_out_ids);
                 inpSA = ggml_get_rows(ctx0, inpSA, inp_out_ids);
                 if (layer.wqkv_gate) {
@@ -176,7 +221,13 @@ llama_model_superintelligence::graph<iswa>::graph(const llm_graph_params & param
             cb(cur, "attn_post_norm", il);
         }
 
-        ggml_tensor * ffn_inp = ggml_add(ctx0, cur, inpSA);
+        ggml_tensor * ffn_inp;
+        if (use_attn_res) {
+            partial = (partial == nullptr) ? cur : ggml_add(ctx0, partial, cur);
+            ffn_inp = build_attn_res(blocks, partial, layer.ffn_res_query);
+        } else {
+            ffn_inp = ggml_add(ctx0, cur, inpSA);
+        }
         cb(ffn_inp, "ffn_inp", il);
 
         cur = build_norm(ffn_inp, layer.ffn_norm, NULL, LLM_NORM_RMS, il);
@@ -194,11 +245,27 @@ llama_model_superintelligence::graph<iswa>::graph(const llm_graph_params & param
             cb(cur, "ffn_post_norm", il);
         }
 
-        cur = ggml_add(ctx0, cur, ffn_inp);
-        cur = build_cvec(cur, il);
-        cb(cur, "l_out", il);
+        if (use_attn_res) {
+            partial = ggml_add(ctx0, partial, cur);
+            partial = build_cvec(partial, il);
+            cb(partial, "l_out", il);
+            if ((uint32_t)(il + 1) % block_size == 0 && (il + 1) < n_layer) {
+                blocks.push_back(partial);
+                partial = nullptr;
+            }
+        } else {
+            cur = ggml_add(ctx0, cur, ffn_inp);
+            cur = build_cvec(cur, il);
+            cb(cur, "l_out", il);
+            inpL = cur;
+        }
+    }
 
-        inpL = cur;
+    if (use_attn_res) {
+        inpL = build_attn_res(blocks, partial, model.output_res_query);
+        if (inp_out_ids) {
+            inpL = ggml_get_rows(ctx0, inpL, inp_out_ids);
+        }
     }
 
     cur = build_norm(inpL, model.output_norm, NULL, LLM_NORM_RMS, -1);

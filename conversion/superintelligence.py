@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 
 from typing import Callable, Iterable, TYPE_CHECKING
@@ -21,8 +22,8 @@ class SuperintelligenceModel(TextModel):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         hp = self.hparams
-        if int(hp.get("attn_res_blocks", 0)) > 0:
-            raise NotImplementedError("superintelligence: attn_res_blocks > 0 is not supported yet")
+        if int(hp.get("mhc_streams", 0)) > 0:
+            raise NotImplementedError("superintelligence: mhc_streams > 0 is not supported yet")
         rope_global = float(hp.get("rope_theta", 100000.0))
         rope_local = float(hp.get("rope_local_theta", rope_global))
         self.rope_parameters = {
@@ -161,6 +162,11 @@ class SuperintelligenceModel(TextModel):
         if softcap > 0.0:
             self.gguf_writer.add_final_logit_softcapping(softcap)
 
+        attn_res_blocks = int(hp.get("attn_res_blocks", 0))
+        if attn_res_blocks > 0:
+            block_size = max(1, math.ceil(n_layer / attn_res_blocks))
+            self.gguf_writer.add_attn_res_block_size(block_size)
+
     @classmethod
     def filter_tensors(cls, item: tuple[str, Callable[[], Tensor]]) -> tuple[str, Callable[[], Tensor]] | None:
         name, _ = item
@@ -169,12 +175,26 @@ class SuperintelligenceModel(TextModel):
         return super().filter_tensors(item)
 
     def tensor_force_quant(self, name: str, new_name: str, bid: int | None, n_dims: int) -> gguf.GGMLQuantizationType | bool:
-        if self.match_model_tensor_name(new_name, gguf.MODEL_TENSOR.ATTN_VRES_LAMBDA, bid):
+        if (
+            self.match_model_tensor_name(new_name, gguf.MODEL_TENSOR.ATTN_VRES_LAMBDA, bid)
+            or self.match_model_tensor_name(new_name, gguf.MODEL_TENSOR.ATTN_RES_QUERY, bid)
+            or self.match_model_tensor_name(new_name, gguf.MODEL_TENSOR.FFN_RES_QUERY, bid)
+            or self.match_model_tensor_name(new_name, gguf.MODEL_TENSOR.OUTPUT_RES_QUERY, bid)
+        ):
             return gguf.GGMLQuantizationType.F32
         return super().tensor_force_quant(name, new_name, bid, n_dims)
 
     def modify_tensors(self, data_torch: Tensor, name: str, bid: int | None) -> Iterable[tuple[str, Tensor]]:
-        if name.endswith(".attn.v_lambda"):
+        if name.endswith((".attn_res_a.key_norm.weight", ".attn_res_m.key_norm.weight", "final_attn_res.key_norm.weight")):
+            return
+        if name.endswith((".attn_res_a.query", ".attn_res_m.query", "final_attn_res.query")):
+            kn_name = name[:-len(".query")] + ".key_norm.weight"
+            if kn_name in self.model_tensors:
+                data_torch = data_torch.float() * self.model_tensors[kn_name]().float()
+            else:
+                data_torch = data_torch.float()
+            name += ".weight"
+        elif name.endswith(".attn.v_lambda"):
             name += ".weight"
             data_torch = data_torch.float().reshape(1)
         yield from super().modify_tensors(data_torch, name, bid)
