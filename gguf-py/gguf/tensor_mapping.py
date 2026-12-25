@@ -40,6 +40,7 @@ class TensorNameMap:
             "embed_tokens",                              # qwen3-embedding
             "model.embed",                               # talkie
             "embedding",                                 # metis16
+            "inner.tok_emb",                             # superintelligence
             "transf_decoder._decoder.embedding.token_embedding", # cohere-asr-v2
         ),
 
@@ -99,6 +100,7 @@ class TensorNameMap:
             "head.decoder",              # modern-bert
             "embedding_projection",      # embeddinggemma2
             "model.unembed",             # inkling2
+            "inner.lm_head",             # superintelligence
         ),
         MODEL_TENSOR.DENSE_2_OUT: (
             "dense_2_out",  # embeddinggemma
@@ -130,6 +132,7 @@ class TensorNameMap:
             "final_norm",                              # modern-bert
             "model.norm",                              # cogvlm
             "model.embedding_norm",                    # lfm3
+            "inner.norm",                              # superintelligence
             "transf_decoder._decoder.final_norm", # cohere-asr-v2
         ),
 
@@ -3568,6 +3571,23 @@ class TensorNameMap:
             MODEL_TENSOR.FFN_GATE:              ("model.layers.{bid}.mlp.gate_proj",),
             MODEL_TENSOR.FFN_UP:                ("model.layers.{bid}.mlp.up_proj",),
             MODEL_TENSOR.FFN_DOWN:              ("model.layers.{bid}.mlp.w_down",),
+        },
+        MODEL_ARCH.SUPERINTELLIGENCE: {
+            MODEL_TENSOR.ATTN_NORM:        ("inner.layers.{bid}.attn_norm",),
+            MODEL_TENSOR.ATTN_POST_NORM:   ("inner.layers.{bid}.post_attn_norm",),
+            MODEL_TENSOR.ATTN_Q:           ("inner.layers.{bid}.attn.q_proj",),
+            MODEL_TENSOR.ATTN_K:           ("inner.layers.{bid}.attn.k_proj",),
+            MODEL_TENSOR.ATTN_V:           ("inner.layers.{bid}.attn.v_proj",),
+            MODEL_TENSOR.ATTN_OUT:         ("inner.layers.{bid}.attn.o_proj",),
+            MODEL_TENSOR.ATTN_Q_NORM:      ("inner.layers.{bid}.attn.q_norm",),
+            MODEL_TENSOR.ATTN_K_NORM:      ("inner.layers.{bid}.attn.k_norm",),
+            MODEL_TENSOR.ATTN_GATE:        ("inner.layers.{bid}.attn.g_proj",),
+            MODEL_TENSOR.ATTN_VRES_LAMBDA: ("inner.layers.{bid}.attn.v_lambda",),
+            MODEL_TENSOR.FFN_NORM:         ("inner.layers.{bid}.mlp_norm",),
+            MODEL_TENSOR.FFN_POST_NORM:    ("inner.layers.{bid}.post_mlp_norm",),
+            MODEL_TENSOR.FFN_GATE:         ("inner.layers.{bid}.mlp.gate_proj",),
+            MODEL_TENSOR.FFN_UP:           ("inner.layers.{bid}.mlp.up_proj",),
+            MODEL_TENSOR.FFN_DOWN:         ("inner.layers.{bid}.mlp.down_proj",),
         },
         MODEL_ARCH.ZAYA1: {
             MODEL_TENSOR.ATTN_Q:        ("model.layers.{bid}.self_attn.qkv_proj.q_proj",),

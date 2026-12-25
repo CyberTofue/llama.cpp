@@ -147,6 +147,7 @@ static const std::map<llm_arch, const char *> LLM_ARCH_NAMES = {
     { LLM_ARCH_LFM2MOE,          "lfm2moe"          },
     { LLM_ARCH_LFM3,             "lfm3"             },
     { LLM_ARCH_QUARK,            "quark"            },
+    { LLM_ARCH_SUPERINTELLIGENCE,"superintelligence"},
     { LLM_ARCH_ZAYA1,            "zaya1"            },
     { LLM_ARCH_DREAM,            "dream"            },
     { LLM_ARCH_SMALLTHINKER,     "smallthinker"     },
@@ -1620,6 +1621,7 @@ bool llm_arch_supports_mixed_batch(const llm_arch & arch) {
 bool llm_arch_supports_sm_tensor(const llm_arch & arch) {
     switch (arch) {
         case LLM_ARCH_QUARK:  // the value residual mixes all KV heads of layer 0 into the values of every layer
+        case LLM_ARCH_SUPERINTELLIGENCE:
         case LLM_ARCH_APERTUS:
         case LLM_ARCH_CLOVER_MOE:
         case LLM_ARCH_ZAYA1:

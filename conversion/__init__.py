@@ -330,6 +330,7 @@ TEXT_MODEL_MAP: dict[str, str] = {
     "RWKV6Qwen2ForCausalLM": "rwkv",
     "RWKV7ForCausalLM": "rwkv",
     "Raon1MiniForCausalLM": "raon1_mini",
+    "ReasoningLMForCausalLM": "superintelligence",
     "RobertaForSequenceClassification": "bert",
     "RobertaModel": "bert",
     "RuGPT3XLForCausalLM": "gpt2",
