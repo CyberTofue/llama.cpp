@@ -121,6 +121,11 @@ class SuperintelligenceModel(TextModel):
             jinja_path = self.dir_model / "chat_template.jinja"
             if jinja_path.is_file():
                 special_vocab.chat_template = jinja_path.read_text(encoding="utf-8")
+        if special_vocab.chat_template:
+            for item in added_by_id.values():
+                if item.get("rstrip"):
+                    tok_str = item["content"]
+                    special_vocab.chat_template = special_vocab.chat_template.replace(tok_str + "\n", tok_str)
         special_vocab.add_to_gguf(self.gguf_writer)
         self.gguf_writer.add_add_bos_token(False)
 
