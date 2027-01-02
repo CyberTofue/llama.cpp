@@ -124,17 +124,18 @@ llama_model_superintelligence::graph<iswa>::graph(const llm_graph_params & param
         if (sources.size() == 1) {
             return sources[0];
         }
-        ggml_tensor * V = ggml_view_3d(ctx0, sources[0], n_embd, 1, n_tokens, sources[0]->nb[1], sources[0]->nb[1], 0);
+        ggml_tensor * V = ggml_reshape_3d(ctx0, sources[0], n_embd, 1, n_tokens);
         for (size_t s = 1; s < sources.size(); ++s) {
-            ggml_tensor * next = ggml_view_3d(ctx0, sources[s], n_embd, 1, n_tokens, sources[s]->nb[1], sources[s]->nb[1], 0);
+            ggml_tensor * next = ggml_reshape_3d(ctx0, sources[s], n_embd, 1, n_tokens);
             V = ggml_concat(ctx0, V, next, 1);
         }
-        ggml_tensor * K      = ggml_rms_norm(ctx0, V, hparams.f_norm_rms_eps);
-        ggml_tensor * q_view = ggml_reshape_3d(ctx0, query, n_embd, 1, 1);
-        ggml_tensor * logits = ggml_mul_mat(ctx0, K, q_view);
-        ggml_tensor * alpha  = ggml_soft_max(ctx0, logits);
-        ggml_tensor * V_t    = ggml_cont(ctx0, ggml_transpose(ctx0, V));
-        ggml_tensor * mixed  = ggml_mul_mat(ctx0, V_t, alpha);
+        ggml_tensor * K          = ggml_rms_norm(ctx0, V, hparams.f_norm_rms_eps);
+        ggml_tensor * q_view     = ggml_reshape_3d(ctx0, query, n_embd, 1, 1);
+        ggml_tensor * logits_raw = ggml_mul_mat(ctx0, q_view, K);
+        ggml_tensor * logits     = ggml_reshape_3d(ctx0, logits_raw, int64_t(sources.size()), 1, n_tokens);
+        ggml_tensor * alpha      = ggml_soft_max(ctx0, logits);
+        ggml_tensor * V_t        = ggml_cont(ctx0, ggml_transpose(ctx0, V));
+        ggml_tensor * mixed      = ggml_mul_mat(ctx0, V_t, alpha);
         return ggml_reshape_2d(ctx0, mixed, n_embd, n_tokens);
     };
 

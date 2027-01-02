@@ -125,7 +125,11 @@ class SuperintelligenceModel(TextModel):
             for item in added_by_id.values():
                 if item.get("rstrip"):
                     tok_str = item["content"]
-                    special_vocab.chat_template = special_vocab.chat_template.replace(tok_str + "\n", tok_str)
+                    special_vocab.chat_template = (
+                        special_vocab.chat_template
+                        .replace(tok_str + "\n", tok_str)
+                        .replace(tok_str + "\\n", tok_str)
+                    )
         special_vocab.add_to_gguf(self.gguf_writer)
         self.gguf_writer.add_add_bos_token(False)
 
